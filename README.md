@@ -41,7 +41,7 @@ src/
   users.ts                domaine : Schemas, erreurs (Schema.TaggedError + httpApiStatus), port UserRepo
   http/ElysiaApiBuilder.ts  HttpApi → routes Elysia (validation Standard Schema, handlers générés)
   http/ElysiaServer.ts    serveur comme Layer, calqué sur BunHttpServer / HttpServer d'Effect
-  http/EffectPlugin.ts    exécuteur : une fiber par requête, Cause → réponse comme le serveur Effect
+  http/RequestRunner.ts   une fiber (et un Scope) par requête, Cause → réponse comme le serveur Effect
   repo/bunsql.ts          UserRepo via Bun.SQL, requêtes annulées si la fiber est interrompue  ← par défaut
   repo/pg.ts              UserRepo via @effect/sql-pg + SqlSchema (100 % Effect)
 bench/                    serveurs comparés, hooks autocannon, runner
@@ -63,9 +63,9 @@ L'intégration reprend la structure de `@effect/platform-bun` (`BunHttpServer`) 
 |---|---|
 | `BunHttpServer.layer` / `layerConfig` / `layerTest` | `ElysiaServer.layer` / `layerConfig` (PORT, HOST, SHUTDOWN_GRACE, IDLE_TIMEOUT) / `layerTest` (port 0) |
 | `HttpServer.serve(httpApp)` | `ElysiaServer.serve(app)` : l'app est un Effect qui exige ses services (utilisé par `ElysiaApiBuilder.layer`) |
-| Services capturés au `serve`, `runForkWith` par requête | Idem (`EffectPlugin.makeRunner`), avec les services de chaque groupe |
+| Services capturés au `serve`, `runForkWith` par requête | Idem (`RequestRunner.makeRunner`), avec les services de chaque groupe |
 | Fiber de requête rattachée au scope du serveur | Un simple `Set` des fibers en cours (`server.inFlight`), moins coûteux |
-| `Scope` par requête | Pas de scope implicite : `Effect.scoped` dans le handler, sinon le compilateur refuse |
+| `Scope` par requête | Idem : fermé avant la réponse (un handler peut utiliser `acquireRelease` sans `Effect.scoped`) |
 | Abandon client → `ClientAbort` → 499, arrêt → 503 | Idem, mais l'écoute de la déconnexion est opt-in : `ElysiaApiBuilder.layer(Api, { interruptOnAbort: true })` |
 | `causeResponse` : `Respondable`, `HttpServerResponse` en défaut, SchemaError → 400, NoSuchElementError → 404 | Idem ; les erreurs déclarées sur l'endpoint sont encodées par leur Schema, avec leur `httpApiStatus` |
 | Arrêt : 503 + `retry-after`, grâce, puis `stop(true)` | Idem, mais les fibers restantes sont interrompues avant la fermeture forcée : le client reçoit un 503, pas une connexion coupée |
@@ -95,7 +95,7 @@ Elysia compile un handler sur mesure pour chaque route (Sucrose lit le code du h
 - **`decorate` au lieu de `derive` :** plus de hook ni de copie d'objet à chaque requête, et le chemin court de réponse est conservé. Le statut de succès passe par `status(201, valeur)` au lieu de `set`.
 - **Écoute de la déconnexion opt-in :** `run(effect, { signal: request.signal })`, activée ici seulement sur la liste paginée.
 - **Un `Set` des fibers en cours** au lieu d'un finalizer de scope par requête (`Fiber.runIn`).
-- **Pas de scope implicite :** `Effect.scoped` quand un handler en a besoin, vérifié à la compilation.
+- **Pas de scope implicite** à cette étape. Le passage à HttpApi l'a rétabli : un handler HttpApi peut exiger un `Scope`, comme sur le serveur Effect.
 - **`precompile: true`** et **`bun run build`** (`bun build --compile`) pour la production.
 
 Coût CPU du pont, mesuré sans réseau (`app.handle` en boucle, médiane de 5 processus) : Elysia seul 2,35 µs/req, ancien pont 5,37 µs/req (+3,0), nouveau pont 3,41 µs/req (**+1,1**).

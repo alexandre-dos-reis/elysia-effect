@@ -7,7 +7,7 @@
  *   BunHttpServer.layer(options)             ElysiaServer.layer(options)
  *   BunHttpServer.layerConfig(...)           ElysiaServer.layerConfig  (PORT, ...)
  *   BunHttpServer.layerTest (port 0)         ElysiaServer.layerTest
- *   HttpServer.serve(httpApp)                ElysiaServer.serve(makeApp)
+ *   HttpServer.serve(httpApp)                ElysiaServer.serve(app)  (via ElysiaApiBuilder.layer)
  *   fibers des requêtes dans un Scope        `inFlight` : simple Set des fibers en vol
  *   enfant du scope de `serve`               (moins coûteux qu'un finalizer par requête)
  *   handler 503 + retry-after à l'arrêt      idem (`isShuttingDown`)

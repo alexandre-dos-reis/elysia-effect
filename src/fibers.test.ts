@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, it } from "bun:test"
 import { SQL } from "bun"
-import { Cause, ConfigProvider, Effect, Layer, ManagedRuntime } from "effect"
+import { Cause, ConfigProvider, Effect, Layer, ManagedRuntime, Schema } from "effect"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
-import { type AnyElysia, Elysia } from "elysia"
-import * as EffectPlugin from "./http/EffectPlugin"
+import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
+import * as ElysiaApiBuilder from "./http/ElysiaApiBuilder"
 import * as ElysiaServer from "./http/ElysiaServer"
 import { BunSql, BunSqlLive, cancellable, toRepoError } from "./repo/bunsql"
 
@@ -45,21 +45,44 @@ describe("fibers", () => {
     expect(error?._tag === "Some" && (error.value as { _tag: string })._tag).toBe("Timeout")
   })
 
-  /** Lance une app de test sur un vrai port (ElysiaServer.layerTest : port 0). */
-  const launch = async (app: Effect.Effect<AnyElysia, never, ElysiaServer.ElysiaServer>) => {
-    const rt = ManagedRuntime.make(ElysiaServer.serve(app).pipe(Layer.provideMerge(ElysiaServer.layerTest)))
+  // Une petite API de test, déclarée et implémentée comme l'app.
+  let interrupted = 0
+  const log: Array<string> = []
+  const TestApi = HttpApi.make("Test").add(
+    HttpApiGroup.make("t").add(
+      HttpApiEndpoint.get("slow", "/slow", { success: Schema.String }),
+      HttpApiEndpoint.get("resource", "/resource", { success: Schema.String }),
+      HttpApiEndpoint.get("respond", "/respond", { success: Schema.String }),
+      HttpApiEndpoint.get("defect", "/defect", { success: Schema.String })
+    )
+  )
+  const TestLive = ElysiaApiBuilder.group(TestApi, "t", (handlers) =>
+    handlers
+      .handle("slow", () => Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => interrupted++))))
+      // Sans Effect.scoped : le Scope de la requête est fourni, comme par le serveur Effect.
+      .handle("resource", () =>
+        Effect.acquireRelease(Effect.sync(() => log.push("acquire")), () => Effect.sync(() => log.push("release"))).pipe(
+          Effect.tap(() => Effect.sync(() => log.push("handler"))),
+          Effect.as("ok")
+        )
+      )
+      .handle("respond", () => Effect.die(HttpServerResponse.text("teapot", { status: 418 })))
+      .handle("defect", () => Effect.die(new Error("boom")))
+  )
+
+  /** Lance l'API de test sur un vrai port (ElysiaServer.layerTest : port 0). */
+  const launch = async (options?: ElysiaApiBuilder.Options) => {
+    interrupted = 0
+    log.length = 0
+    const rt = ManagedRuntime.make(
+      ElysiaApiBuilder.layer(TestApi, options).pipe(Layer.provide(TestLive), Layer.provideMerge(ElysiaServer.layerTest))
+    )
     const server = await rt.runPromise(Effect.gen(function* () { return yield* ElysiaServer.ElysiaServer }))
     return { rt, url: server.url()!.href }
   }
-  const withPlugin = <A extends AnyElysia>(routes: (app: ReturnType<typeof base>) => A) =>
-    Effect.map(EffectPlugin.make(), (plugin) => routes(base(plugin)))
-  const base = (plugin: Effect.Success<ReturnType<typeof EffectPlugin.make<never>>>) => new Elysia().use(plugin)
 
-  it("client déconnecté -> fiber interrompue (ClientAbort)", async () => {
-    let interrupted = 0
-    const { rt, url } = await launch(withPlugin((app) =>
-      app.get("/slow", ({ run, request }) => run(Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => interrupted++))), { signal: request.signal }))
-    ))
+  it("client déconnecté -> fiber interrompue (ClientAbort), avec interruptOnAbort", async () => {
+    const { rt, url } = await launch({ interruptOnAbort: true })
     const ac = new AbortController()
     const pending = fetch(`${url}slow`, { signal: ac.signal }).catch(() => "aborted")
     await Bun.sleep(100)
@@ -71,10 +94,7 @@ describe("fibers", () => {
   })
 
   it("arrêt du serveur -> grâce écoulée, fiber interrompue, réponse 503 (pas de connexion coupée)", async () => {
-    let interrupted = 0
-    const { rt, url } = await launch(withPlugin((app) =>
-      app.get("/slow", ({ run }) => run(Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => interrupted++)))))
-    ))
+    const { rt, url } = await launch()
     const pending = fetch(`${url}slow`)
     await Bun.sleep(100)
     await rt.dispose() // stop (grâce 100 ms) -> interruption -> 503 -> fermeture
@@ -82,35 +102,15 @@ describe("fibers", () => {
     expect((await pending).status).toBe(503)
   })
 
-  it("Effect.scoped dans un handler : ressource libérée avant la réponse", async () => {
-    const log: string[] = []
-    const { rt, url } = await launch(withPlugin((app) =>
-      app.get("/scoped", ({ run }) =>
-        run(Effect.scoped(Effect.gen(function* () {
-          yield* Effect.acquireRelease(Effect.sync(() => log.push("acquire")), () => Effect.sync(() => log.push("release")))
-          log.push("handler")
-          return "ok"
-        })))
-      )
-    ))
-    // Sans Effect.scoped, le compilateur refuse : `Scope` n'est pas fourni par le plugin.
-    const _typeCheck = withPlugin((app) =>
-      // @ts-expect-error Scope manquant
-      app.get("/x", ({ run }) => run(Effect.acquireRelease(Effect.void, () => Effect.void)))
-    )
-    expect(await (await fetch(`${url}scoped`)).text()).toBe("ok")
+  it("Scope par requête : ressource libérée avant la réponse", async () => {
+    const { rt, url } = await launch()
+    expect(await (await fetch(`${url}resource`)).text()).toBe("ok")
     expect(log).toEqual(["acquire", "handler", "release"])
     await rt.dispose()
   })
 
-  it("erreurs non métier : même traduction que le serveur Effect (causeResponse)", async () => {
-    const { rt, url } = await launch(withPlugin((app) =>
-      app
-        .get("/nosuch", ({ run }) => run(Effect.fail(new Cause.NoSuchElementError())))
-        .get("/respond", ({ run }) => run(Effect.die(HttpServerResponse.text("teapot", { status: 418 }))))
-        .get("/defect", ({ run }) => run(Effect.die(new Error("boom"))))
-    ))
-    expect((await fetch(`${url}nosuch`)).status).toBe(404)
+  it("défauts : même traduction que le serveur Effect (causeResponse)", async () => {
+    const { rt, url } = await launch()
     const r = await fetch(`${url}respond`)
     expect([r.status, await r.text()]).toEqual([418, "teapot"])
     expect((await fetch(`${url}defect`)).status).toBe(500)

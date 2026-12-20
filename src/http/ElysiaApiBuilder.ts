@@ -18,7 +18,7 @@ import { Context, Effect, Layer, Schema, Scope } from "effect"
 import { HttpServerRequest } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api"
 import { Elysia, status } from "elysia"
-import { makeRunner, schema as standard, type RunnerRouteOptions } from "./EffectPlugin.ts"
+import { makeRunner, type RunOptions } from "./RequestRunner.ts"
 import * as ElysiaServer from "./ElysiaServer.ts"
 
 const servicesKey = (groupKey: string) => `elysia-effect/ElysiaApiBuilder/services/${groupKey}`
@@ -60,6 +60,9 @@ type Item = {
 }
 
 const empty = (code: number) => new Response(null, { status: code })
+
+/** Schema Effect → Standard Schema, que la validation d'Elysia sait exécuter. */
+const standard = (s: Schema.Top) => Schema.toStandardSchemaV1(s as Schema.Codec<unknown, unknown>)
 
 /** Encode un succès comme le serveur Effect : choix du schéma, statut, corps. */
 const makeSuccessEncoder = (successes: ReadonlyMap<number, ReadonlyArray<Schema.Top>>) => {
@@ -187,7 +190,7 @@ export const toElysia = <Id extends string, Groups extends HttpApiGroup.Constrai
         }
 
         const { successes, errors } = meta.get(endpoint)!
-        const opts: RunnerRouteOptions = {
+        const opts: RunOptions = {
           encode: makeSuccessEncoder(successes),
           onError: makeErrorEncoder(errors)
         }
@@ -203,11 +206,11 @@ export const toElysia = <Id extends string, Groups extends HttpApiGroup.Constrai
         )
         const validators: Record<string, unknown> = {}
         if (endpoint.params) validators.params = standard(endpoint.params)
-        if (endpoint.query) validators.query = standard(Schema.toCodecArrayFromSingle(endpoint.query) as any)
+        if (endpoint.query) validators.query = standard(Schema.toCodecArrayFromSingle(endpoint.query))
         if (endpoint.headers) validators.headers = standard(endpoint.headers)
         if (payloads.length > 0) {
           const schemas = payloads.flatMap((p) => p.schemas)
-          validators.body = standard((schemas.length === 1 ? schemas[0]! : Schema.Union(schemas)) as any)
+          validators.body = standard(schemas.length === 1 ? schemas[0]! : Schema.Union(schemas))
         }
         app = app.route(method, endpoint.path, handler as any, validators as any)
       }

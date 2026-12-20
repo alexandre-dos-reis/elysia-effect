@@ -1,7 +1,8 @@
 /** Diagnostic : @effect/sql-pg SANS décodage Schema des lignes (isole le coût du driver). */
 import { Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
-import { makeApp } from "../../src/app"
+import { BunRuntime } from "@effect/platform-bun"
+import { makeMain } from "../../src/main"
 import { PgLive } from "../../src/repo/pg"
 import { DatabaseError, type User, UserNotFound, UserRepo } from "../../src/users"
 
@@ -17,4 +18,4 @@ const Raw = Layer.effect(UserRepo, Effect.gen(function* () {
   })
 })).pipe(Layer.provide(PgLive))
 
-makeApp(Raw).listen(Number(process.env.PORT))
+Layer.launch(makeMain(Raw)).pipe(BunRuntime.runMain)

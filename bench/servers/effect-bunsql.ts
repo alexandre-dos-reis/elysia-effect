@@ -1,3 +1,5 @@
-/** Elysia + Effect + Bun.SQL (l'app réelle, src/index.ts). */
-import { app } from "../../src/index"
-app.listen(Number(process.env.PORT))
+/** Elysia + Effect + Bun.SQL : l'app réelle (src/main.ts), lancée comme une Layer. */
+import { BunRuntime } from "@effect/platform-bun"
+import { Layer } from "effect"
+import { MainLive } from "../../src/main"
+Layer.launch(MainLive).pipe(BunRuntime.runMain)

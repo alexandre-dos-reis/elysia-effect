@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "@effect/platform-bun": "4.2.1",
     "@effect/sql-pg": "4.2.1",
     "@elysiajs/cors": "^1.4.3",
     "@elysiajs/openapi": "^1.4.17",
@@ -12,8 +13,8 @@
     "typescript": "^7.1.2"
   },
   "scripts": {
-    "dev": "bun --watch src/index.ts",
-    "start": "bun src/index.ts",
+    "dev": "bun --watch src/main.ts",
+    "start": "bun src/main.ts",
     "test": "bun test",
     "typecheck": "tsc",
     "db:seed": "psql \"$DATABASE_URL\" -f bench/seed.sql",

@@ -1,4 +1,6 @@
 /** Elysia + Effect + @effect/sql-pg : même app, seule la Layer du repo change. */
-import { makeApp } from "../../src/app"
+import { BunRuntime } from "@effect/platform-bun"
+import { Layer } from "effect"
+import { makeMain } from "../../src/main"
 import { UserRepoPg } from "../../src/repo/pg"
-makeApp(UserRepoPg).listen(Number(process.env.PORT))
+Layer.launch(makeMain(UserRepoPg)).pipe(BunRuntime.runMain)

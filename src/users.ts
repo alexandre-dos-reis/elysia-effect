@@ -39,13 +39,14 @@ export class DatabaseError extends Data.TaggedError("DatabaseError")<{ cause: un
   get message() { return "Database unavailable" }
 }
 
+/** Requête trop longue (statement_timeout de Postgres) : 504. */
 export class Timeout extends Data.TaggedError("Timeout")<{}> {
   readonly status = 504
 }
 
 // ---------- Service (le "port") ----------
 export class UserRepo extends Context.Service<UserRepo, {
-  readonly findById: (id: number) => Effect.Effect<User, UserNotFound | DatabaseError>
-  readonly list: (page: Pagination) => Effect.Effect<ReadonlyArray<User>, DatabaseError>
-  readonly create: (input: CreateUser) => Effect.Effect<User, EmailTaken | DatabaseError>
+  readonly findById: (id: number) => Effect.Effect<User, UserNotFound | DatabaseError | Timeout>
+  readonly list: (page: Pagination) => Effect.Effect<ReadonlyArray<User>, DatabaseError | Timeout>
+  readonly create: (input: CreateUser) => Effect.Effect<User, EmailTaken | DatabaseError | Timeout>
 }>()("UserRepo") {}

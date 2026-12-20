@@ -3,14 +3,20 @@ import { cors } from "@elysiajs/cors"
 import { openapi } from "@elysiajs/openapi"
 import { Effect, Schema } from "effect"
 import { Elysia } from "elysia"
-import { CreateUser, Pagination, Timeout, UserRepo } from "./users"
+import { CreateUser, Pagination, UserRepo } from "./users"
 import * as EffectPlugin from "./http/EffectPlugin"
 
 const IdParams = EffectPlugin.schema(Schema.Struct({ id: Schema.FiniteFromString.check(Schema.isInt()) }))
 
-/** Construit l'app. Le compilateur vérifie que les routes n'utilisent que `UserRepo`. */
+/**
+ * Construit l'app. Les services sont résolus UNE fois ici, à la construction,
+ * et non dans chaque requête : les handlers renvoient directement l'Effect du
+ * repo, sans générateur ni lecture du contexte par requête. Le compilateur
+ * vérifie toujours que `UserRepo` est fourni (il est requis par `makeApp`).
+ */
 export const makeApp = Effect.gen(function* () {
-  const effect = yield* EffectPlugin.make<UserRepo>()
+  const effect = yield* EffectPlugin.make()
+  const repo = yield* UserRepo
 
   // precompile : le JIT d'Elysia compile les routes au démarrage, pas à la 1re requête.
   return new Elysia({ precompile: true })
@@ -20,37 +26,19 @@ export const makeApp = Effect.gen(function* () {
     .get(
       "/users",
       ({ query, run, request }) =>
-        run(
-          Effect.gen(function* () {
-            const repo = yield* UserRepo
-            return yield* repo.list(query)
-          }),
-          // Route potentiellement longue : on annule la requête SQL si le client part.
-          { signal: request.signal }
-        ),
+        // Route potentiellement longue : on annule la requête SQL si le client part.
+        run(repo.list(query), { signal: request.signal }),
       { query: EffectPlugin.schema(Pagination), detail: { summary: "Liste paginée" } }
     )
     .get(
       "/users/:id",
-      ({ params, run }) =>
-        run(
-          Effect.gen(function* () {
-            const repo = yield* UserRepo
-            return yield* repo.findById(params.id)
-          }).pipe(Effect.timeoutOrElse({ duration: "2 seconds", orElse: () => Effect.fail(new Timeout()) }))
-        ),
+      // Timeout : statement_timeout de Postgres (→ 504), sans minuteur côté serveur.
+      ({ params, run }) => run(repo.findById(params.id)),
       { params: IdParams, detail: { summary: "Un utilisateur" } }
     )
     .post(
       "/users",
-      ({ body, run }) =>
-        run(
-          Effect.gen(function* () {
-            const repo = yield* UserRepo
-            return yield* repo.create(body)
-          }),
-          { status: 201 }
-        ),
+      ({ body, run }) => run(repo.create(body), { status: 201 }),
       { body: EffectPlugin.schema(CreateUser), detail: { summary: "Créer un utilisateur" } }
     )
 })

@@ -1,12 +1,12 @@
 import { afterAll, describe, expect, it } from "bun:test"
 import { SQL } from "bun"
-import { Cause, Effect, Layer, ManagedRuntime } from "effect"
+import { Cause, ConfigProvider, Effect, Layer, ManagedRuntime } from "effect"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { type AnyElysia, Elysia } from "elysia"
 import { makeApp } from "./app"
 import * as EffectPlugin from "./http/EffectPlugin"
 import * as ElysiaServer from "./http/ElysiaServer"
-import { BunSql, BunSqlLive, cancellable, UserRepoBunSql } from "./repo/bunsql"
+import { BunSql, BunSqlLive, cancellable, toRepoError, UserRepoBunSql } from "./repo/bunsql"
 
 // ---------- L'app, construite comme en prod (même Effect), sans ouvrir de port ----------
 const runtime = ManagedRuntime.make(Layer.mergeAll(ElysiaServer.layerTest, UserRepoBunSql, BunSqlLive))
@@ -79,6 +79,21 @@ describe("fibers", () => {
     await Bun.sleep(150)
     expect(await sleepingQueries(probe)).toBe(0)
     await probe.close()
+  })
+
+  it("statement_timeout de Postgres -> erreur Timeout (504), sans minuteur côté serveur", async () => {
+    const config = ConfigProvider.layer(
+      ConfigProvider.fromUnknown({ DATABASE_URL: process.env.DATABASE_URL, DB_STATEMENT_TIMEOUT: "100 millis" })
+    )
+    const exit = await Effect.runPromiseExit(
+      Effect.gen(function* () {
+        const sql = yield* BunSql
+        return yield* cancellable(() => sql`SELECT pg_sleep(1)`, toRepoError)
+      }).pipe(Effect.provide(BunSqlLive.pipe(Layer.provide(config))))
+    )
+    expect(exit._tag).toBe("Failure")
+    const error = exit._tag === "Failure" ? Cause.findErrorOption(exit.cause) : undefined
+    expect(error?._tag === "Some" && (error.value as { _tag: string })._tag).toBe("Timeout")
   })
 
   /** Lance une app de test sur un vrai port (ElysiaServer.layerTest : port 0). */

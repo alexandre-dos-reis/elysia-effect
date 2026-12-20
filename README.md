@@ -74,6 +74,21 @@ Mesure sous charge (autocannon, Postgres, médiane de 3 tours) :
 | GET /users/:id | 17 669 req/s | 13 239 (−25 %) | 13 952 (−21 %) | 14 270 (−19 %) |
 | POST /users | 19 207 req/s | 14 858 (−23 %) | 17 747 (−8 %) | 17 263 (−10 %) |
 
-Le bruit entre tours atteint ±20 %. Sur `GET /users/:id`, l'écart restant ne vient plus du pont mais de la route elle-même : la requête SQL annulable (un `AbortController` par requête, +1,6 µs) et le `timeoutOrElse` de 2 s (+2,7 µs). Ce sont des choix fonctionnels, que la référence Elysia ne fait pas.
+Sur `GET /users/:id`, l'écart restant venait surtout de la route elle-même. D'où une seconde série d'optimisations :
+
+- **Services résolus une fois, à la construction de l'app** (`const repo = yield* UserRepo` dans `makeApp`). Les handlers renvoient directement `repo.findById(id)`, sans `Effect.gen` ni lecture du contexte par requête. Le compilateur vérifie toujours que `UserRepo` est fourni.
+- **Timeout délégué à Postgres** (`statement_timeout`, configurable par `DB_STATEMENT_TIMEOUT`, 2 s par défaut). L'erreur Postgres `57014` devient l'erreur `Timeout`, donc un 504. Il n'y a plus ni minuteur ni course de fibers côté serveur, et c'est Postgres qui annule la requête.
+- **Annulation via `Effect.callback`** avec un canceler, au lieu de `Effect.tryPromise` avec un signal. Effect ne crée plus d'`AbortController` pour chaque requête SQL.
+
+Coût d'un handler `GET /users/:id`, sans réseau (médiane de 5 processus) : Elysia seul 1,83 µs, handler précédent 9,19 µs, nouveau handler **3,03 µs**.
+
+Sous charge, sans l'option `--smol` (réglage par défaut de Bun, médiane de 3 tours, aucune erreur) :
+
+| Scénario | Elysia + Bun.SQL | Version précédente | Version actuelle |
+|---|---|---|---|
+| GET /users/:id | 17 243 req/s | 11 813 (−31 %) | **16 170 (−6 %)** |
+| POST /users | 17 847 req/s | 15 599 (−13 %) | **18 151 (≈ égalité)** |
+
+L'écart restant, environ 1 µs par requête, correspond au coût d'une fiber Effect par requête. C'est le minimum pour exécuter un Effect asynchrone.
 
 **Recommandation :** utiliser Effect pour le métier, avec Bun.SQL enveloppé dans une Layer (`src/repo/bunsql.ts`). On garde les erreurs typées, l'injection de dépendances et la gestion des ressources, pour environ 90 % du débit d'Elysia seul. `@effect/sql-pg` reste intéressant si on a besoin de son écosystème (migrations, `SqlResolver` pour le batching, réactivité) et que le débit n'est pas critique.

@@ -1,21 +1,38 @@
 /**
  * UserRepo sur Bun.SQL (driver natif, écrit en Zig), enveloppé dans Effect.
  * Driver par défaut de l'app : ~2x le débit de @effect/sql-pg (cf. README).
+ *
+ * Réglé pour coûter le moins possible par requête :
+ * - timeout délégué à Postgres (`statement_timeout`) : aucun minuteur ni
+ *   fiber de course côté serveur, et c'est Postgres qui annule la requête ;
+ * - annulation sur interruption via `Effect.callback` (canceler renvoyé),
+ *   sans AbortController par requête.
  */
 import { SQL } from "bun"
-import { Config, Context, Effect, Layer, Redacted } from "effect"
-import { DatabaseError, EmailTaken, type User, UserNotFound, UserRepo } from "../users"
+import { Config, Context, Duration, Effect, Layer, Redacted } from "effect"
+import { DatabaseError, EmailTaken, Timeout, type User, UserNotFound, UserRepo } from "../users"
 
 export class BunSql extends Context.Service<BunSql, SQL>()("BunSql") {}
 
-/** Pool configuré par Config, créé à l'acquisition de la Layer et fermé à sa libération. */
+/**
+ * Pool configuré par Config, créé à l'acquisition de la Layer et fermé à sa libération.
+ * DB_STATEMENT_TIMEOUT (défaut 2 s) : au-delà, Postgres annule la requête (→ Timeout, 504).
+ */
 export const BunSqlLive = Layer.effect(
   BunSql,
   Effect.gen(function* () {
     const url = yield* Config.Redacted("DATABASE_URL")
     const max = yield* Config.Int("DB_POOL_SIZE").pipe(Config.withDefault(20))
+    const timeout = yield* Config.Duration("DB_STATEMENT_TIMEOUT").pipe(Config.withDefault(Duration.seconds(2)))
     return yield* Effect.acquireRelease(
-      Effect.sync(() => new SQL({ url: Redacted.value(url), max })),
+      Effect.sync(
+        () =>
+          new SQL({
+            url: Redacted.value(url),
+            max,
+            connection: { statement_timeout: Math.round(Duration.toMillis(timeout)) }
+          })
+      ),
       (sql) => Effect.promise(() => sql.close())
     )
   })
@@ -23,30 +40,26 @@ export const BunSqlLive = Layer.effect(
 
 /**
  * Exécute une requête Bun.SQL en respectant l'interruption de la fiber :
- * si la fiber est interrompue (timeout, client parti, arrêt du serveur),
- * la requête est annulée côté Postgres et la connexion revient au pool.
+ * si la fiber est interrompue (client parti, arrêt du serveur), la requête est
+ * annulée côté Postgres et la connexion revient au pool.
+ *
+ * `Effect.callback` avec un register à un seul paramètre : Effect ne crée pas
+ * d'AbortController ; le canceler renvoyé n'est exécuté qu'en cas d'interruption.
  */
-export const cancellable = <A, E>(
-  query: () => SQL.Query<A>,
-  onError: (cause: unknown) => E
-): Effect.Effect<A, E> =>
-  Effect.tryPromise({
-    try: (signal) => {
-      const q = query()
-      signal.addEventListener(
-        "abort",
-        () => {
-          q.cancel()
-          q.catch(() => {}) // le rejet "canceling statement" n'intéresse plus personne
-        },
-        { once: true }
-      )
-      return q
-    },
-    catch: onError
+export const cancellable = <A, E>(query: () => SQL.Query<A>, onError: (cause: unknown) => E): Effect.Effect<A, E> =>
+  Effect.callback<A, E>((resume) => {
+    const q = query()
+    q.then(
+      (a) => resume(Effect.succeed(a)),
+      (e) => resume(Effect.fail(onError(e)))
+    )
+    return Effect.sync(() => q.cancel())
   })
 
-const toDbError = (cause: unknown) => new DatabaseError({ cause })
+/** Erreur Postgres → erreur du domaine. 57014 : annulée par statement_timeout. */
+export const toRepoError = (cause: unknown) =>
+  (cause as { errno?: string }).errno === "57014" ? new Timeout() : new DatabaseError({ cause })
+
 const COLS = `id, name, email, created_at AS "createdAt"`
 
 export const UserRepoBunSql = Layer.effect(
@@ -56,15 +69,15 @@ export const UserRepoBunSql = Layer.effect(
     const cols = sql.unsafe(COLS)
     return UserRepo.of({
       findById: (id) =>
-        cancellable(() => sql<User[]>`SELECT ${cols} FROM users WHERE id = ${id}`, toDbError).pipe(
+        cancellable(() => sql<User[]>`SELECT ${cols} FROM users WHERE id = ${id}`, toRepoError).pipe(
           Effect.flatMap(([u]) => (u ? Effect.succeed(u) : Effect.fail(new UserNotFound({ id }))))
         ),
       list: ({ limit = 50, offset = 0 }) =>
-        cancellable(() => sql<User[]>`SELECT ${cols} FROM users ORDER BY id LIMIT ${limit} OFFSET ${offset}`, toDbError),
+        cancellable(() => sql<User[]>`SELECT ${cols} FROM users ORDER BY id LIMIT ${limit} OFFSET ${offset}`, toRepoError),
       create: (input) =>
         cancellable(
           () => sql<User[]>`INSERT INTO users ${sql(input)} RETURNING ${cols}`,
-          (e) => ((e as { errno?: string }).errno === "23505" ? new EmailTaken({ email: input.email }) : toDbError(e))
+          (e) => ((e as { errno?: string }).errno === "23505" ? new EmailTaken({ email: input.email }) : toRepoError(e))
         ).pipe(Effect.map(([u]) => u!))
     })
   })

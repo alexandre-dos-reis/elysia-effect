@@ -116,6 +116,6 @@ export const serve = <E, R>(app: Effect.Effect<AnyElysia, E, R>) =>
         }),
         () => server.shutdown
       )
-      yield* Effect.logInfo(`🦊 listening on ${server.url()} (doc: /openapi)`)
+      yield* Effect.logInfo(`🦊 listening on ${server.url()}`)
     })
   )

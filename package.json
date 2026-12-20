@@ -18,6 +18,7 @@
     "test": "bun test",
     "typecheck": "tsc",
     "db:seed": "psql \"$DATABASE_URL\" -f bench/seed.sql",
-    "bench": "node --env-file=.env bench/run.mjs 15 100 2"
+    "bench": "node --env-file=.env bench/run.mjs 15 100 2",
+    "example": "bun examples/hello.ts"
   }
 }

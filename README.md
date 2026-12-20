@@ -20,6 +20,8 @@ bun run db:seed && bun test && bun dev   # doc : http://localhost:3000/openapi
 bun run bench
 ```
 
+Exemple minimal, sans base de données (un service, deux routes, le serveur en Layer) : `examples/hello.ts`, à lancer avec `bun run example`.
+
 ## Architecture : Elysia servi comme un serveur Effect
 
 L'intégration reprend la structure de `@effect/platform-bun` (`BunHttpServer`) et d'`effect/http` (`HttpServer`, `HttpEffect.toHandled`). Elysia garde le chemin rapide : `listen`, le routing compilé, la validation et la sérialisation. Effect possède le cycle de vie.

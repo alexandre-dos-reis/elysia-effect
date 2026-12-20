@@ -47,6 +47,8 @@ src/
 bench/                    serveurs comparés, hooks autocannon, runner
 ```
 
+Prérequis : **Bun ≥ 1.5.0** (`engines` et `packageManager` dans `package.json`) et PostgreSQL.
+
 ```sh
 cp .env.example .env     # DATABASE_URL=postgres://...
 bun run db:seed && bun test && bun dev   # OpenAPI : http://localhost:3000/openapi.json
@@ -73,6 +75,8 @@ L'intégration reprend la structure de `@effect/platform-bun` (`BunHttpServer`) 
 Le driver se choisit avec une Layer : `makeMain(UserRepoBunSql)` (par défaut) ou `makeMain(UserRepoPg)`.
 
 ## Benchmark (Postgres 16 local, Bun 1.4.4, Effect 4.2.1, Elysia 1.4)
+
+Les mesures de cette section et des suivantes datent de Bun 1.4.4, sauf la section « Mémoire ».
 
 Mesures autocannon : 100 connexions, 4 workers, 5 s de chauffe puis 15 s de mesure, moyenne de 2 tours. Pool de 20 connexions et 10 000 lignes. Les trois serveurs exposent les mêmes routes avec les mêmes réponses.
 
@@ -141,3 +145,16 @@ Même déclaration (`Api`), même implémentation (`UsersGroupLive`), même driv
 - **Sur le POST, le serveur Effect perd 40 %** : il lit et décode le corps par ses propres flux, alors qu'Elysia le parse en natif et valide via Standard Schema.
 - **Sur la liste, l'écart vient de l'encodage des succès par Schema** (50 `User`, `Date` → chaîne ISO), que les deux serveurs Effect font et qu'Elysia seul ne fait pas. Les tours varient de ±15 %.
 - Les chiffres de `bench/results.json` sont ceux de ce tableau (`bun run bench` les régénère).
+
+## Mémoire
+
+L'écart de mémoire avec Elysia seul est un coût fixe : le code d'Effect chargé au démarrage (Schema, HttpApi, OpenAPI…). Il ne grandit pas avec la charge : après 10 s de charge et un ramasse-miettes, le tas JS reste au niveau du repos. En développement (`bun src/main.ts`), l'import global `from "effect"` charge toute la bibliothèque ; le binaire compilé (`bun run build`) ne garde que le code utilisé.
+
+Binaires compilés (`bun build --compile --minify`), RSS, 2 tours :
+
+| | Bun 1.4.4 repos / charge | Bun 1.5.0 repos / charge |
+|---|---|---|
+| Elysia seul | 35 / 60 Mo | 30 / 55 Mo |
+| HttpApi sur Elysia | 48 / 73-79 Mo | 44 / 69-75 Mo |
+
+Bun 1.5 réduit la mémoire d'environ 4 à 5 Mo pour les deux ; l'écart dû à Effect (~14 Mo au repos) ne change pas. Le binaire passe de 104 à 155 Mo (runtime Bun embarqué plus gros).

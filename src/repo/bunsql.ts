@@ -58,7 +58,7 @@ export const cancellable = <A, E>(query: () => SQL.Query<A>, onError: (cause: un
 
 /** Erreur Postgres → erreur du domaine. 57014 : annulée par statement_timeout. */
 export const toRepoError = (cause: unknown) =>
-  (cause as { errno?: string }).errno === "57014" ? new Timeout() : new DatabaseError({ cause })
+  (cause as { errno?: string }).errno === "57014" ? new Timeout({}) : DatabaseError.fromCause(cause)
 
 const COLS = `id, name, email, created_at AS "createdAt"`
 

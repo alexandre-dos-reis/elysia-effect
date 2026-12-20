@@ -1,5 +1,5 @@
 /** Domaine "users" : 100 % Effect, aucune dépendance à Elysia. */
-import { Context, Data, Effect, Schema } from "effect"
+import { Context, Effect, Schema } from "effect"
 
 // ---------- Schémas ----------
 export const User = Schema.Struct({
@@ -22,27 +22,27 @@ export const Pagination = Schema.Struct({
 })
 export type Pagination = typeof Pagination.Type
 
-// ---------- Erreurs typées, avec leur code HTTP ----------
-export class UserNotFound extends Data.TaggedError("UserNotFound")<{ id: number }> {
-  readonly status = 404
-  get message() { return `User ${this.id} not found` }
-}
+// ---------- Erreurs typées ----------
+// Des Schemas : sérialisables, et leur code HTTP est une annotation
+// (`httpApiStatus`) que l'HttpApi lit pour la réponse et l'OpenAPI.
+export class UserNotFound extends Schema.TaggedError<UserNotFound>()("UserNotFound", { id: Schema.Number }, { httpApiStatus: 404 }) {}
 
-export class EmailTaken extends Data.TaggedError("EmailTaken")<{ email: string }> {
-  readonly status = 409
-  get message() { return `Email ${this.email} already used` }
-}
+export class EmailTaken extends Schema.TaggedError<EmailTaken>()("EmailTaken", { email: Schema.String }, { httpApiStatus: 409 }) {}
 
-/** Panne d'infra (connexion, timeout...) : 503, détails gardés côté serveur. */
-export class DatabaseError extends Data.TaggedError("DatabaseError")<{ cause: unknown }> {
-  readonly status = 503
-  get message() { return "Database unavailable" }
+/**
+ * Panne d'infra (connexion, pool...) : 503. Le corps de la réponse ne contient
+ * que `_tag` ; la cause d'origine est gardée côté serveur (logs).
+ */
+export class DatabaseError extends Schema.TaggedError<DatabaseError>()("DatabaseError", {}, { httpApiStatus: 503 }) {
+  static fromCause(cause: unknown): DatabaseError {
+    const error = new DatabaseError({})
+    Object.defineProperty(error, "cause", { value: cause, enumerable: false })
+    return error
+  }
 }
 
 /** Requête trop longue (statement_timeout de Postgres) : 504. */
-export class Timeout extends Data.TaggedError("Timeout")<{}> {
-  readonly status = 504
-}
+export class Timeout extends Schema.TaggedError<Timeout>()("Timeout", {}, { httpApiStatus: 504 }) {}
 
 // ---------- Service (le "port") ----------
 export class UserRepo extends Context.Service<UserRepo, {

@@ -9,7 +9,7 @@ import { DatabaseError, type User, UserNotFound, UserRepo } from "../../src/user
 const Raw = Layer.effect(UserRepo, Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   const cols = sql.unsafe(`id, name, email, created_at AS "createdAt"`)
-  const db = (e: unknown) => new DatabaseError({ cause: e })
+  const db = (e: unknown) => DatabaseError.fromCause(e)
   return UserRepo.of({
     findById: (id) => sql<User>`SELECT ${cols} FROM users WHERE id = ${id}`.pipe(
       Effect.mapError(db), Effect.flatMap(([u]) => u ? Effect.succeed(u) : Effect.fail(new UserNotFound({ id })))),

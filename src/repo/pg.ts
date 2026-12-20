@@ -27,7 +27,7 @@ const make = Effect.gen(function* () {
     execute: (u) => sql`INSERT INTO users ${sql.insert(u)} RETURNING ${cols}`
   })
 
-  const toDbError = (cause: unknown) => new DatabaseError({ cause })
+  const toDbError = (cause: unknown) => DatabaseError.fromCause(cause)
 
   return UserRepo.of({
     findById: (id) =>

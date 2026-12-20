@@ -10,8 +10,8 @@ const hook = (f) => resolve(import.meta.dirname, "hooks", f)
 
 const servers = [
   { name: "Elysia + Bun.SQL (référence)", file: "baseline.ts" },
-  { name: "Elysia + Effect + Bun.SQL", file: "effect-bunsql.ts" },
-  { name: "Elysia + Effect + @effect/sql-pg", file: "effect-pg.ts" }
+  { name: "HttpApi Effect sur Elysia (ElysiaApiBuilder)", file: "effect-bunsql.ts" },
+  { name: "HttpApi Effect sur serveur Effect (BunHttpServer)", file: "effect-native.ts" }
 ]
 const scenarios = [
   { name: "GET /users/:id", hook: "random-id.cjs" },
@@ -32,7 +32,7 @@ for (let round = 1; round <= ROUNDS; round++) {
     for (const server of servers) {
       const p = ++port
       const proc = spawn("bun", [resolve(import.meta.dirname, "servers", server.file)], {
-        env: { ...process.env, PORT: String(p), NODE_ENV: "production" }, stdio: ["ignore", "ignore", "inherit"]
+        env: { ...process.env, BUN_OPTIONS: "", PORT: String(p), NODE_ENV: "production" }, stdio: ["ignore", "ignore", "inherit"]
       })
       await sleep(1500)
       const url = `http://localhost:${p}`

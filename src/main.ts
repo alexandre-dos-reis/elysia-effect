@@ -1,17 +1,30 @@
 /**
- * Point d'entrée : le programme entier est une Layer, comme une app Effect HTTP :
- *   HttpServer.serve(app) + BunHttpServer.layer  →  ElysiaServer.serve(makeApp) + ElysiaServer.layerConfig
+ * Point d'entrée, comme une app HttpApi d'Effect :
+ *
+ *   déclaration      api.ts       HttpApi / HttpApiGroup / HttpApiEndpoint
+ *   implémentation   api.live.ts  UsersGroupLive
+ *   serveur          ici          ApiLive + ElysiaServer (au lieu de BunHttpServer)
+ *
+ * Elysia n'est visible que dans `configure` (plugins de son écosystème).
  */
+import { cors } from "@elysiajs/cors"
 import { BunRuntime } from "@effect/platform-bun"
 import { Layer } from "effect"
-import { makeApp } from "./app"
-import * as ElysiaServer from "./http/ElysiaServer"
-import { UserRepoBunSql } from "./repo/bunsql"
-import type { UserRepo } from "./users"
+import { Api } from "./api.ts"
+import { UsersGroupLive } from "./api.live.ts"
+import * as ElysiaApiBuilder from "./http/ElysiaApiBuilder.ts"
+import * as ElysiaServer from "./http/ElysiaServer.ts"
+import { UserRepoBunSql } from "./repo/bunsql.ts"
+import type { UserRepo } from "./users.ts"
+
+export const ApiLive = ElysiaApiBuilder.layer(Api, {
+  openapiPath: "/openapi.json",
+  configure: (app) => app.use(cors())
+}).pipe(Layer.provide(UsersGroupLive))
 
 /** Changer de driver = changer de Layer (ex. makeMain(UserRepoPg) depuis "./repo/pg"). */
 export const makeMain = <E>(repo: Layer.Layer<UserRepo, E>) =>
-  ElysiaServer.serve(makeApp).pipe(Layer.provide(ElysiaServer.layerConfig), Layer.provide(repo))
+  ApiLive.pipe(Layer.provide([repo, ElysiaServer.layerConfig]))
 
 export const MainLive = makeMain(UserRepoBunSql)
 

@@ -19,6 +19,8 @@
     "typecheck": "tsc",
     "db:seed": "psql \"$DATABASE_URL\" -f bench/seed.sql",
     "bench": "node --env-file=.env bench/run.mjs 15 100 2",
-    "example": "bun examples/hello.ts"
+    "example": "bun examples/hello.ts",
+    "build": "bun build --compile --minify --sourcemap src/main.ts --outfile dist/server",
+    "start:prod": "./dist/server"
   }
 }

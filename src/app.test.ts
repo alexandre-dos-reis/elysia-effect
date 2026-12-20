@@ -94,7 +94,7 @@ describe("fibers", () => {
   it("client déconnecté -> fiber interrompue (ClientAbort)", async () => {
     let interrupted = 0
     const { rt, url } = await launch(withPlugin((app) =>
-      app.get("/slow", ({ run }) => run(Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => interrupted++)))))
+      app.get("/slow", ({ run, request }) => run(Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => interrupted++))), { signal: request.signal }))
     ))
     const ac = new AbortController()
     const pending = fetch(`${url}slow`, { signal: ac.signal }).catch(() => "aborted")
@@ -118,17 +118,22 @@ describe("fibers", () => {
     expect((await pending).status).toBe(503)
   })
 
-  it("Scope par requête : acquireRelease dans un handler, libéré à la fin de la requête", async () => {
+  it("Effect.scoped dans un handler : ressource libérée avant la réponse", async () => {
     const log: string[] = []
     const { rt, url } = await launch(withPlugin((app) =>
       app.get("/scoped", ({ run }) =>
-        run(Effect.gen(function* () {
+        run(Effect.scoped(Effect.gen(function* () {
           yield* Effect.acquireRelease(Effect.sync(() => log.push("acquire")), () => Effect.sync(() => log.push("release")))
           log.push("handler")
           return "ok"
-        }))
+        })))
       )
     ))
+    // Sans Effect.scoped, le compilateur refuse : `Scope` n'est pas fourni par le plugin.
+    const _typeCheck = withPlugin((app) =>
+      // @ts-expect-error Scope manquant
+      app.get("/x", ({ run }) => run(Effect.acquireRelease(Effect.void, () => Effect.void)))
+    )
     expect(await (await fetch(`${url}scoped`)).text()).toBe("ok")
     expect(log).toEqual(["acquire", "handler", "release"])
     await rt.dispose()

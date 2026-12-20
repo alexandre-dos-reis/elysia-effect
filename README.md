@@ -31,9 +31,9 @@ L'intégration reprend la structure de `@effect/platform-bun` (`BunHttpServer`) 
 | `BunHttpServer.layer` / `layerConfig` / `layerTest` | `ElysiaServer.layer` / `layerConfig` (PORT, HOST, SHUTDOWN_GRACE, IDLE_TIMEOUT) / `layerTest` (port 0) |
 | `HttpServer.serve(httpApp)` | `ElysiaServer.serve(makeApp)` : l'app est un Effect qui exige ses services |
 | Services capturés au `serve`, `runForkWith` par requête | Idem dans `EffectPlugin.make<R>()` |
-| Fiber de requête rattachée au scope du serveur | `Fiber.runIn(fiber, server.requests)` |
-| `Scope` par requête | Idem : `acquireRelease` utilisable directement dans un handler |
-| Abandon client → `ClientAbort` → 499, arrêt → 503 | Idem |
+| Fiber de requête rattachée au scope du serveur | Un simple `Set` des fibers en cours (`server.inFlight`), moins coûteux |
+| `Scope` par requête | Pas de scope implicite : `Effect.scoped` dans le handler, sinon le compilateur refuse |
+| Abandon client → `ClientAbort` → 499, arrêt → 503 | Idem, mais l'écoute de la déconnexion est opt-in : `run(effect, { signal: request.signal })` |
 | `causeResponse` : `Respondable`, `HttpServerResponse` en défaut, SchemaError → 400, NoSuchElementError → 404 | Idem, plus un chemin rapide pour les erreurs métier qui portent un `status` |
 | Arrêt : 503 + `retry-after`, grâce, puis `stop(true)` | Idem, mais les fibers restantes sont interrompues avant la fermeture forcée : le client reçoit un 503, pas une connexion coupée |
 
@@ -55,6 +55,25 @@ Mesures autocannon : 100 connexions, 4 workers, 5 s de chauffe puis 15 s de mesu
 - **Le décodage des lignes par Schema est négligeable.** Avec `SqlSchema` on mesure 8 016 req/s, et 7 980 req/s avec des requêtes SQL brutes (`bench/servers/effect-pg-raw.ts`).
 - **Le POST est bruité.** Il est limité par le WAL de Postgres, et les deux tours varient de ±25 %.
 
-**Coût de l'intégration façon serveur Effect** (A/B contre la version précédente, qui utilisait un simple plugin, sur 3 tours) : sur `GET /users/:id`, la médiane passe de 12 423 à 11 236 req/s (−10 %, avec un bruit de ±20 % entre tours). Sur `POST /users`, de 13 557 à 13 326 req/s (−2 %). Ce coût vient du travail fait par requête : un scope, l'abonnement à `request.signal`, le rattachement de la fiber au serveur.
+## Optimisations inspirées du JIT d'Elysia
+
+Elysia compile un handler sur mesure pour chaque route (Sucrose lit le code du handler, puis `new Function`). Il évite ainsi tout travail inutile, par exemple en prenant un chemin de réponse court (`mapCompactResponse`) quand `set` n'est pas utilisé. La première version du pont défaisait une partie de ces optimisations. Ce qui a changé :
+
+- **`decorate` au lieu de `derive` :** plus de hook ni de copie d'objet à chaque requête, et le chemin court de réponse est conservé. Le statut de succès passe par `status(201, valeur)` au lieu de `set`.
+- **Écoute de la déconnexion opt-in :** `run(effect, { signal: request.signal })`, activée ici seulement sur la liste paginée.
+- **Un `Set` des fibers en cours** au lieu d'un finalizer de scope par requête (`Fiber.runIn`).
+- **Pas de scope implicite :** `Effect.scoped` quand un handler en a besoin, vérifié à la compilation.
+- **`precompile: true`** et **`bun run build`** (`bun build --compile`) pour la production.
+
+Coût CPU du pont, mesuré sans réseau (`app.handle` en boucle, médiane de 5 processus) : Elysia seul 2,35 µs/req, ancien pont 5,37 µs/req (+3,0), nouveau pont 3,41 µs/req (**+1,1**).
+
+Mesure sous charge (autocannon, Postgres, médiane de 3 tours) :
+
+| Scénario | Elysia + Bun.SQL | Avant optimisations | Après | Après + `bun build --compile` |
+|---|---|---|---|---|
+| GET /users/:id | 17 669 req/s | 13 239 (−25 %) | 13 952 (−21 %) | 14 270 (−19 %) |
+| POST /users | 19 207 req/s | 14 858 (−23 %) | 17 747 (−8 %) | 17 263 (−10 %) |
+
+Le bruit entre tours atteint ±20 %. Sur `GET /users/:id`, l'écart restant ne vient plus du pont mais de la route elle-même : la requête SQL annulable (un `AbortController` par requête, +1,6 µs) et le `timeoutOrElse` de 2 s (+2,7 µs). Ce sont des choix fonctionnels, que la référence Elysia ne fait pas.
 
 **Recommandation :** utiliser Effect pour le métier, avec Bun.SQL enveloppé dans une Layer (`src/repo/bunsql.ts`). On garde les erreurs typées, l'injection de dépendances et la gestion des ressources, pour environ 90 % du débit d'Elysia seul. `@effect/sql-pg` reste intéressant si on a besoin de son écosystème (migrations, `SqlResolver` pour le batching, réactivité) et que le débit n'est pas critique.

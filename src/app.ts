@@ -12,17 +12,22 @@ const IdParams = EffectPlugin.schema(Schema.Struct({ id: Schema.FiniteFromString
 export const makeApp = Effect.gen(function* () {
   const effect = yield* EffectPlugin.make<UserRepo>()
 
-  return new Elysia()
+  // precompile : le JIT d'Elysia compile les routes au démarrage, pas à la 1re requête.
+  return new Elysia({ precompile: true })
     .use(cors())
     .use(openapi({ documentation: { info: { title: "Users API (Elysia + Effect)", version: "1.0.0" } } }))
     .use(effect)
     .get(
       "/users",
-      ({ query, run }) =>
-        run(Effect.gen(function* () {
-          const repo = yield* UserRepo
-          return yield* repo.list(query)
-        })),
+      ({ query, run, request }) =>
+        run(
+          Effect.gen(function* () {
+            const repo = yield* UserRepo
+            return yield* repo.list(query)
+          }),
+          // Route potentiellement longue : on annule la requête SQL si le client part.
+          { signal: request.signal }
+        ),
       { query: EffectPlugin.schema(Pagination), detail: { summary: "Liste paginée" } }
     )
     .get(

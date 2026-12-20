@@ -1,0 +1,200 @@
+[
+  {
+    "round": 1,
+    "scenario": "GET /users/:id",
+    "server": "Elysia + Bun.SQL (référence)",
+    "rps": 16806,
+    "p50": 5,
+    "p99": 11,
+    "errors": 0,
+    "rssMB": 60,
+    "cpuPct": 93
+  },
+  {
+    "round": 1,
+    "scenario": "GET /users/:id",
+    "server": "Elysia + Effect + Bun.SQL",
+    "rps": 14682,
+    "p50": 6,
+    "p99": 16,
+    "errors": 0,
+    "rssMB": 88,
+    "cpuPct": 100
+  },
+  {
+    "round": 1,
+    "scenario": "GET /users/:id",
+    "server": "Elysia + Effect + @effect/sql-pg",
+    "rps": 7807,
+    "p50": 12,
+    "p99": 23,
+    "errors": 0,
+    "rssMB": 119,
+    "cpuPct": 106
+  },
+  {
+    "round": 1,
+    "scenario": "GET /users?limit=50",
+    "server": "Elysia + Bun.SQL (référence)",
+    "rps": 3883,
+    "p50": 25,
+    "p99": 44,
+    "errors": 0,
+    "rssMB": 64,
+    "cpuPct": 55
+  },
+  {
+    "round": 1,
+    "scenario": "GET /users?limit=50",
+    "server": "Elysia + Effect + Bun.SQL",
+    "rps": 3989,
+    "p50": 24,
+    "p99": 45,
+    "errors": 0,
+    "rssMB": 85,
+    "cpuPct": 60
+  },
+  {
+    "round": 1,
+    "scenario": "GET /users?limit=50",
+    "server": "Elysia + Effect + @effect/sql-pg",
+    "rps": 2737,
+    "p50": 35,
+    "p99": 53,
+    "errors": 0,
+    "rssMB": 111,
+    "cpuPct": 78
+  },
+  {
+    "round": 1,
+    "scenario": "POST /users",
+    "server": "Elysia + Bun.SQL (référence)",
+    "rps": 18408,
+    "p50": 4,
+    "p99": 13,
+    "errors": 0,
+    "rssMB": 59,
+    "cpuPct": 76
+  },
+  {
+    "round": 1,
+    "scenario": "POST /users",
+    "server": "Elysia + Effect + Bun.SQL",
+    "rps": 11931,
+    "p50": 7,
+    "p99": 19,
+    "errors": 0,
+    "rssMB": 88,
+    "cpuPct": 93
+  },
+  {
+    "round": 1,
+    "scenario": "POST /users",
+    "server": "Elysia + Effect + @effect/sql-pg",
+    "rps": 9346,
+    "p50": 10,
+    "p99": 23,
+    "errors": 0,
+    "rssMB": 110,
+    "cpuPct": 102
+  },
+  {
+    "round": 2,
+    "scenario": "GET /users/:id",
+    "server": "Elysia + Bun.SQL (référence)",
+    "rps": 15744,
+    "p50": 6,
+    "p99": 11,
+    "errors": 0,
+    "rssMB": 60,
+    "cpuPct": 91
+  },
+  {
+    "round": 2,
+    "scenario": "GET /users/:id",
+    "server": "Elysia + Effect + Bun.SQL",
+    "rps": 13585,
+    "p50": 7,
+    "p99": 15,
+    "errors": 0,
+    "rssMB": 88,
+    "cpuPct": 100
+  },
+  {
+    "round": 2,
+    "scenario": "GET /users/:id",
+    "server": "Elysia + Effect + @effect/sql-pg",
+    "rps": 7513,
+    "p50": 12,
+    "p99": 25,
+    "errors": 0,
+    "rssMB": 117,
+    "cpuPct": 102
+  },
+  {
+    "round": 2,
+    "scenario": "GET /users?limit=50",
+    "server": "Elysia + Bun.SQL (référence)",
+    "rps": 3491,
+    "p50": 28,
+    "p99": 49,
+    "errors": 0,
+    "rssMB": 64,
+    "cpuPct": 55
+  },
+  {
+    "round": 2,
+    "scenario": "GET /users?limit=50",
+    "server": "Elysia + Effect + Bun.SQL",
+    "rps": 3687,
+    "p50": 26,
+    "p99": 49,
+    "errors": 0,
+    "rssMB": 84,
+    "cpuPct": 60
+  },
+  {
+    "round": 2,
+    "scenario": "GET /users?limit=50",
+    "server": "Elysia + Effect + @effect/sql-pg",
+    "rps": 2758,
+    "p50": 35,
+    "p99": 57,
+    "errors": 0,
+    "rssMB": 108,
+    "cpuPct": 77
+  },
+  {
+    "round": 2,
+    "scenario": "POST /users",
+    "server": "Elysia + Bun.SQL (référence)",
+    "rps": 13935,
+    "p50": 6,
+    "p99": 16,
+    "errors": 0,
+    "rssMB": 58,
+    "cpuPct": 83
+  },
+  {
+    "round": 2,
+    "scenario": "POST /users",
+    "server": "Elysia + Effect + Bun.SQL",
+    "rps": 17514,
+    "p50": 5,
+    "p99": 13,
+    "errors": 0,
+    "rssMB": 90,
+    "cpuPct": 94
+  },
+  {
+    "round": 2,
+    "scenario": "POST /users",
+    "server": "Elysia + Effect + @effect/sql-pg",
+    "rps": 7220,
+    "p50": 13,
+    "p99": 30,
+    "errors": 0,
+    "rssMB": 113,
+    "cpuPct": 103
+  }
+]

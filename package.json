@@ -1,0 +1,22 @@
+{
+  "dependencies": {
+    "@effect/sql-pg": "4.2.1",
+    "@elysiajs/cors": "^1.4.3",
+    "@elysiajs/openapi": "^1.4.17",
+    "effect": "^4.2.1",
+    "elysia": "^1.4.34"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "autocannon": "^9.0.0",
+    "typescript": "^7.1.2"
+  },
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun src/index.ts",
+    "test": "bun test",
+    "typecheck": "tsc",
+    "db:seed": "psql \"$DATABASE_URL\" -f bench/seed.sql",
+    "bench": "node --env-file=.env bench/run.mjs 15 100 2"
+  }
+}

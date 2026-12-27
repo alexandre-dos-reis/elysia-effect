@@ -22,6 +22,16 @@ const Slow = Schema.String.pipe(
     encode: SchemaGetter.transformEffect((s: string) => Effect.promise(async () => `e:${s}`))
   })
 )
+/** Transformation qui lève une exception : un défaut, pas une entrée invalide. */
+const Throwing = Schema.String.pipe(
+  Schema.decodeTo(Schema.String, {
+    decode: SchemaGetter.transform((s: string) => {
+      if (s === "boom") throw new Error("boom")
+      return s
+    }),
+    encode: SchemaGetter.passthrough()
+  })
+)
 
 const Api = HttpApi.make("Api").add(
   HttpApiGroup.make("values").add(
@@ -52,6 +62,9 @@ const Api = HttpApi.make("Api").add(
     HttpApiEndpoint.get("headers", "/headers", { headers: { "x-n": Schema.FiniteFromString }, success: Schema.Any }),
     HttpApiEndpoint.post("body", "/body", { payload: Person, success: Person }),
     HttpApiEndpoint.post("nullable", "/nullable", { payload: Schema.NullOr(Person), success: Schema.Any }),
+    HttpApiEndpoint.post("optional", "/optional", { payload: Schema.UndefinedOr(Person), success: Schema.Any }),
+    HttpApiEndpoint.post("slowBody", "/slow-body", { payload: Schema.Struct({ name: Slow }), success: Schema.Any }),
+    HttpApiEndpoint.post("throwing", "/throwing", { payload: Schema.Struct({ name: Throwing }), success: Schema.Any }),
     HttpApiEndpoint.post("all", "/all/:n", {
       params: { n: Schema.FiniteFromString },
       query: { q: Schema.FiniteFromString },
@@ -97,6 +110,9 @@ const Groups = Layer.mergeAll(
       .handle("headers", ({ headers }) => Effect.succeed(headers))
       .handle("body", ({ payload }) => Effect.succeed(payload))
       .handle("nullable", ({ payload }) => Effect.succeed({ payload }))
+      .handle("optional", ({ payload }) => Effect.succeed({ present: payload !== undefined }))
+      .handle("slowBody", ({ payload }) => Effect.succeed(payload))
+      .handle("throwing", ({ payload }) => Effect.succeed(payload))
       .handle("all", ({ params, query, payload }) => Effect.succeed({ params, query, payload }))
       .handle("strict", ({ payload }) => Effect.succeed(payload))
       .handle("form", ({ payload }) => Effect.succeed(payload))
@@ -166,6 +182,12 @@ const cases: Array<[path: string, init?: RequestInit]> = [
   ["/body", send(ada, null)], ["/body", send(ada, "text/plain")], ["/body", send(ada, "application/vnd.api+json")],
   ["/body", send("{")], ["/body", send("")], ["/body", send(undefined)], ["/body", send("null")], ["/body", send("[]")],
   ["/body", send(`{"name":1}`)], ["/body", send(`{"name":"Ada","extra":1}`)], ["/body", send(`{"name":"é"}`)],
+  ["/body", send(" ")], ["/body", send(`\ufeff${ada}`)], ["/body", send(`${ada}x`)], ["/body", send(`{"name":"\\ud800"}`)],
+  ["/body", send(`{"name":"a","name":"b"}`)], ["/body", send(`{"__proto__":{"name":"Ada"}}`)], ["/body", send("{'name':1}")],
+  ["/body", { method: "POST", body: new Uint8Array([...new TextEncoder().encode(`{"name":"`), 0xff, 0x22, 0x7d]), headers: { "content-type": "application/json" } }],
+  ["/optional", send("")], ["/optional", send(ada)], ["/optional", send("{")],
+  ["/slow-body", send(ada)], ["/slow-body", send(`{"name":1}`)], ["/slow-body", send("")],
+  ["/throwing", send(ada)], ["/throwing", send(`{"name":"boom"}`)], ["/throwing", send(`{"name":1}`)],
   ["/nullable", send("")], ["/nullable", send("null")], ["/nullable", send(ada)],
   ["/strict", send(ada)], ["/strict", send(`{"name":"Ada","extra":1}`)],
   ["/form", send("name=Ada", "application/x-www-form-urlencoded")], ["/form", send(ada)],

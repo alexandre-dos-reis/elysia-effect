@@ -22,7 +22,7 @@
  * tournent sur les deux serveurs (`test/effect`).
  */
 import { BunHttpServer } from "@effect/platform-bun"
-import { Context, Effect, Layer, Schema, SchemaAST, Scope, Tracer } from "effect"
+import { Cause, Context, Effect, Exit, Layer, Schema, SchemaAST, Scope, Tracer } from "effect"
 import { HttpEffect, HttpRouter, HttpServerRequest } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 import { Elysia } from "elysia"
@@ -156,12 +156,25 @@ const invalidJson = new BadBody(() => empty(400))
 /** Corps vide : rendre `undefined` ferait relire le corps par le parseur d'Elysia. */
 const emptyBody = Symbol("corps vide")
 
-const parseBody = async ({ request }: { request: Request }) => {
+/**
+ * Lit le corps JSON. `emptyIsInvalid` : le Schema refuse de toute façon un corps
+ * vide, inutile de le distinguer d'un JSON invalide (400 aussi) ; le parseur
+ * natif suffit, sans passer par une chaîne JavaScript.
+ */
+const parseBody = (emptyIsInvalid: boolean) => async ({ request }: { request: Request }) => {
   const header = request.headers.get("content-type")
   if (header !== null && header !== JSON_TYPE) {
     const type = header.split(";", 1)[0]!.trim().toLowerCase()
     if (type !== JSON_TYPE) {
       return new BadBody(() => new Response(`Unsupported content-type: ${type}`, { status: 415, headers: { "content-type": "text/plain" } }))
+    }
+  }
+  if (emptyIsInvalid) {
+    try {
+      return await request.json()
+    } catch (error) {
+      if (error instanceof SyntaxError) return invalidJson
+      throw error
     }
   }
   const text = await request.text()
@@ -208,14 +221,18 @@ const MAX_PARAM_LENGTH = 100
 
 type Decoder = {
   readonly key: "params" | "headers" | "query" | "payload"
-  readonly validate: (input: unknown) => any
+  readonly decode: (input: unknown) => Effect.Effect<unknown, unknown, unknown>
 }
 
-/** Schema Effect → fonction de décodage, synchrone tant que le Schema l'est. */
-const decoder = (key: Decoder["key"], schema: Schema.Top): Decoder => {
-  const standard = Schema.toStandardSchemaV1(schema as Schema.Codec<unknown, unknown>)["~standard"]
-  return { key, validate: (input) => standard.validate(input) }
-}
+/**
+ * Schema Effect → décodeur, dont le résultat est déjà un `Exit` tant que le Schema
+ * est synchrone. Pas de `Schema.toStandardSchemaV1` ici : son `validate` crée un
+ * scheduler et une fiber à chaque appel, plusieurs fois le coût du décodage.
+ */
+const decoder = (key: Decoder["key"], schema: Schema.Top): Decoder => ({
+  key,
+  decode: Schema.decodeUnknownEffect(schema as Schema.Codec<unknown, unknown>)
+})
 
 /** Construit l'app Elysia qui sert `api`. Exige les Layers de tous ses groupes. */
 export const toElysia = <Id extends string, Groups extends HttpApiGroup.Constraint>(
@@ -274,6 +291,7 @@ export const toElysia = <Id extends string, Groups extends HttpApiGroup.Constrai
         return yield* Effect.die(new Error(`HttpApiGroup "${group.identifier}" : implémentez-le avec ElysiaApiBuilder.group, pas HttpApiBuilder.group.`))
       }
       const run = makeRunner(server, services)
+      const runDecode = Effect.runPromiseExitWith(services)
 
       for (const item of items(group)) {
         const { endpoint } = item
@@ -292,6 +310,9 @@ export const toElysia = <Id extends string, Groups extends HttpApiGroup.Constrai
         if (endpoint.query) decoders.push(decoder("query", Schema.toCodecArrayFromSingle(endpoint.query)))
         if (payloads.length > 0) decoders.push(decoder("payload", payloads.length === 1 ? payloads[0]! : Schema.Union(payloads)))
         const nullOnEmpty = payloads.some((s) => SchemaAST.isNull(SchemaAST.toEncoded(s.ast)))
+
+        const emptyExit = payloads.length > 0 ? decoders.at(-1)!.decode(nullOnEmpty ? null : undefined) : undefined
+        const emptyIsInvalid = Exit.isExit(emptyExit) && Exit.isFailure(emptyExit) && !Cause.hasDies(emptyExit.cause)
 
         const success = makeEncoder(info.successes)
         const error = makeEncoder(info.errors)
@@ -320,28 +341,28 @@ export const toElysia = <Id extends string, Groups extends HttpApiGroup.Constrai
           const input: any = { request, endpoint, group }
           const raw = { params, headers, query, payload: body === emptyBody ? (nullOnEmpty ? null : undefined) : body }
 
+          const requestContext = { request, query, route: { route, params }, signal: webRequest.signal }
+          /** Schema refusé → 400 ; défaut dans une transformation → 500, comme le serveur Effect. */
+          const rejected = (exit: Exit.Failure<unknown, unknown>) =>
+            Cause.hasDies(exit.cause) ? run(() => exit, input, requestContext, runOptions) : empty(400)
+
           const decodeFrom = (index: number): unknown => {
             for (let i = index; i < decoders.length; i++) {
-              const { key, validate } = decoders[i]!
+              const { key, decode } = decoders[i]!
               const value = raw[key]
               if (value instanceof BadBody) return value.response()
-              const result = validate(value)
-              if (result instanceof Promise) {
-                return result.then((r) => {
-                  if (r.issues) return empty(400)
-                  input[key] = r.value
+              const result = decode(value)
+              if (!Exit.isExit(result)) {
+                return runDecode(result).then((exit) => {
+                  if (Exit.isFailure(exit)) return rejected(exit)
+                  input[key] = exit.value
                   return decodeFrom(i + 1)
                 })
               }
-              if (result.issues) return empty(400)
+              if (Exit.isFailure(result)) return rejected(result)
               input[key] = result.value
             }
-            return run(item.handler, input, {
-              request,
-              query,
-              route: { route, params },
-              signal: webRequest.signal
-            }, runOptions)
+            return run(item.handler, input, requestContext, runOptions)
           }
           return decodeFrom(0)
         }
@@ -352,7 +373,7 @@ export const toElysia = <Id extends string, Groups extends HttpApiGroup.Constrai
           "serve",
           `return (c) => serve(c.request, ${endpoint.path.includes(":") ? "c.params" : "{}"}, ${endpoint.headers ? "c.headers" : "undefined"}, ${payloads.length > 0 ? "c.body" : "undefined"})`
         )(serve)
-        app = app.route(endpoint.method, endpoint.path, handler, (payloads.length > 0 ? { parse: parseBody } : {}) as any)
+        app = app.route(endpoint.method, endpoint.path, handler, (payloads.length > 0 ? { parse: parseBody(emptyIsInvalid) } : {}) as any)
       }
     }
     return app

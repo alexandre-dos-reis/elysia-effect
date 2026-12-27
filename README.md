@@ -72,7 +72,7 @@ Exemple minimal : `examples/hello.ts` (`bun run example`).
 
 Sur ces 12 tests, 10 lisent l'`Exit` interne du handler Effect au lieu de la réponse, un passe un traceur à chaque appel et un personnalise le `HttpRouter`. La liste et les raisons sont dans `test/effect/support/gaps.ts`. Ces tests tournent en `test.failing` : si l'un d'eux se met à passer, la suite échoue. `GAPS=off bun test test/effect` les montre en échec.
 
-**Test différentiel** (`test/conformance.test.ts`). 84 requêtes partent vers les deux serveurs sur de vraies connexions : routage, encodages d'URL, query, corps invalides, types de contenu, erreurs, défauts… Le statut, tous les en-têtes (sauf `date`) et le corps doivent être identiques.
+**Test différentiel** (`test/conformance.test.ts`). 101 requêtes partent vers les deux serveurs sur de vraies connexions : routage, encodages d'URL, query, corps invalides, types de contenu, erreurs, défauts… Le statut, tous les en-têtes (sauf `date`) et le corps doivent être identiques.
 
 ## Architecture : Elysia servi comme un serveur Effect
 
@@ -97,14 +97,16 @@ Médiane, avec le minimum et le maximum des 5 tours (req/s) :
 
 | Scénario | Elysia seul (repère) | HttpApi sur Elysia | HttpApi sur serveur Effect |
 |---|---|---|---|
-| GET /users/:id | 54 358 (44 774 – 56 997) | 35 945 (31 740 – 46 440) | 37 447 (33 180 – 39 826) |
-| GET /users?limit=50 | 16 877 (9 086 – 20 731) | 14 379 (7 353 – 15 840) | 15 704 (14 034 – 16 035) |
-| POST /users | 55 390 (44 464 – 57 843) | **28 966 (26 367 – 34 736)** | 19 530 (17 869 – 23 232) |
-| Mémoire (RSS), maximum | 59 Mo | 110 Mo | 109 Mo |
+| GET /users/:id | 42 278 (31 796 – 48 558) | 44 464 (40 064 – 49 454) | 31 986 (29 973 – 35 203) |
+| GET /users?limit=50 | 15 848 (12 801 – 17 506) | 11 949 (11 431 – 14 412) | 14 328 (12 942 – 17 471) |
+| POST /users | 44 187 (37 557 – 48 862) | 31 713 (30 346 – 40 176) | 18 767 (17 918 – 20 623) |
+| Mémoire (RSS), maximum | 55 Mo | 103 Mo | 105 Mo |
 
-- **POST : Elysia est plus rapide d'environ 50 %** que le serveur Effect. Les plages ne se recouvrent pas.
-- **GET : pas d'écart démontré** entre les deux serveurs HttpApi. Les plages se recouvrent et l'ordre change d'une série de mesures à l'autre.
-- **Elysia seul reste devant** sur les requêtes simples : il n'a ni fiber, ni Scope, ni encodage par Schema.
-- La machine de mesure (VM à 4 cœurs) est bruitée, de 20 à 40 % d'un tour à l'autre. Pour départager les GET, il faut relancer `bun run bench` sur une machine dédiée.
+- **POST et GET par id : HttpApi est plus rapide sur Elysia**, d'environ 70 % et 40 %. Les plages ne se recouvrent pas.
+- **Liste de 50 éléments : HttpApi est plus lent sur Elysia**, d'environ 15 %, et cela à chacun des 5 tours. La cause n'est pas encore identifiée.
+- **Elysia seul reste devant** sur le POST et la liste : il n'a ni fiber, ni Scope, ni encodage par Schema. Sur le GET par id, l'écart est dans le bruit.
+- La machine de mesure (VM à 4 cœurs) est bruitée, de 20 à 40 % d'un tour à l'autre. Pour des chiffres précis, il faut relancer `bun run bench` sur une machine dédiée.
+
+**Décodage.** La voie rapide appelle `Schema.decodeUnknownEffect` directement, et non `Schema.toStandardSchemaV1` : le `validate` de ce dernier crée une fiber à chaque appel (environ 0,7 µs, contre 0,1 à 0,2 µs en direct). Le corps JSON est lu par le parseur natif de Bun.
 
 Les données brutes sont dans `bench/results.json`.

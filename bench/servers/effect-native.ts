@@ -1,4 +1,5 @@
 /** La même HttpApi, servie par Effect (HttpApiBuilder + HttpRouter + BunHttpServer), sans journal des requêtes. */
+import "effect/schema/SchemaJITCompiler/enable" // compile les Schemas ; à importer en premier
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun"
 import { Layer } from "effect"
 import { HttpRouter } from "effect/http"

@@ -97,16 +97,17 @@ Médiane, avec le minimum et le maximum des 5 tours (req/s) :
 
 | Scénario | Elysia seul (repère) | HttpApi sur Elysia | HttpApi sur serveur Effect |
 |---|---|---|---|
-| GET /users/:id | 42 278 (31 796 – 48 558) | 44 464 (40 064 – 49 454) | 31 986 (29 973 – 35 203) |
-| GET /users?limit=50 | 15 848 (12 801 – 17 506) | 11 949 (11 431 – 14 412) | 14 328 (12 942 – 17 471) |
-| POST /users | 44 187 (37 557 – 48 862) | 31 713 (30 346 – 40 176) | 18 767 (17 918 – 20 623) |
-| Mémoire (RSS), maximum | 55 Mo | 103 Mo | 105 Mo |
+| GET /users/:id | 50 182 (39 984 – 59 864) | **50 776 (39 066 – 63 534)** | 36 288 (30 386 – 43 925) |
+| GET /users?limit=50 | 15 107 (14 603 – 16 711) | **17 620 (16 688 – 21 849)** | 16 314 (15 643 – 16 502) |
+| POST /users | 41 108 (38 819 – 54 898) | **34 465 (31 003 – 41 225)** | 17 512 (15 929 – 25 259) |
+| Mémoire (RSS), maximum | 58 Mo | 107 Mo | 113 Mo |
 
-- **POST et GET par id : HttpApi est plus rapide sur Elysia**, d'environ 70 % et 40 %. Les plages ne se recouvrent pas.
-- **Liste de 50 éléments : HttpApi est plus lent sur Elysia**, d'environ 15 %, et cela à chacun des 5 tours. La cause n'est pas encore identifiée.
-- **Elysia seul reste devant** sur le POST et la liste : il n'a ni fiber, ni Scope, ni encodage par Schema. Sur le GET par id, l'écart est dans le bruit.
-- La machine de mesure (VM à 4 cœurs) est bruitée, de 20 à 40 % d'un tour à l'autre. Pour des chiffres précis, il faut relancer `bun run bench` sur une machine dédiée.
+- **HttpApi est plus rapide sur Elysia que sur le serveur Effect** dans les trois scénarios, à chacun des 5 tours : environ +40 % sur le GET par id, +8 % sur la liste et ×2 sur le POST.
+- **Face à Elysia seul**, HttpApi sur Elysia fait à peu près jeu égal sur les GET et reste derrière sur le POST (environ −15 %).
+- La machine de mesure (VM à 4 cœurs) est bruitée, de 20 à 40 % d'un tour à l'autre, et une série entière peut être biaisée : une précédente donnait la liste plus lente sur Elysia, ce qu'aucune des mesures suivantes n'a reproduit. Pour des chiffres précis, il faut relancer `bun run bench` sur une machine dédiée.
 
 **Décodage.** La voie rapide appelle `Schema.decodeUnknownEffect` directement, et non `Schema.toStandardSchemaV1` : le `validate` de ce dernier crée une fiber à chaque appel (environ 0,7 µs, contre 0,1 à 0,2 µs en direct). Le corps JSON est lu par le parseur natif de Bun.
+
+**Compilation des Schemas.** Le point d'entrée importe `effect/schema/SchemaJITCompiler/enable` en premier : Effect génère alors du code pour chaque Schema. Gain mesuré : environ 30 % sur la liste, rien de net sur les deux autres scénarios. Les deux serveurs HttpApi du benchmark l'activent. Ce module est marqué instable par Effect ; retirer la ligne suffit pour revenir à l'interpréteur.
 
 Les données brutes sont dans `bench/results.json`.

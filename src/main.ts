@@ -7,6 +7,7 @@
  *
  * Elysia n'est visible que dans `configure` (plugins de son écosystème).
  */
+import "effect/schema/SchemaJITCompiler/enable" // compile les Schemas ; à importer en premier
 import { cors } from "@elysiajs/cors"
 import { BunRuntime } from "@effect/platform-bun"
 import { Layer } from "effect"

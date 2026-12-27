@@ -1,4 +1,5 @@
 /** L'HttpApi de l'app, servie par Elysia (ElysiaApiBuilder), sans plugin. */
+import "effect/schema/SchemaJITCompiler/enable" // compile les Schemas ; à importer en premier
 import { BunRuntime } from "@effect/platform-bun"
 import { Layer } from "effect"
 import { Api } from "../../src/api.ts"

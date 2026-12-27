@@ -4,7 +4,7 @@
  */
 import { Schema } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
-import { CreateUser, DatabaseError, EmailTaken, Pagination, Timeout, User, UserNotFound } from "./users.ts"
+import { CreateUser, EmailTaken, Pagination, User, UserNotFound } from "./users.ts"
 
 const Id = Schema.FiniteFromString.check(Schema.isInt(), Schema.isGreaterThan(0))
 
@@ -12,18 +12,17 @@ export class UsersGroup extends HttpApiGroup.make("users")
   .add(
     HttpApiEndpoint.get("list", "/", {
       query: Pagination.fields,
-      success: Schema.Array(User),
-      error: [DatabaseError, Timeout]
+      success: Schema.Array(User)
     }),
     HttpApiEndpoint.get("findById", "/:id", {
       params: { id: Id },
       success: User,
-      error: [UserNotFound, DatabaseError, Timeout]
+      error: UserNotFound
     }),
     HttpApiEndpoint.post("create", "/", {
       payload: CreateUser,
       success: User.pipe(HttpApiSchema.status(201)),
-      error: [EmailTaken, DatabaseError, Timeout]
+      error: EmailTaken
     })
   )
   .prefix("/users") {}

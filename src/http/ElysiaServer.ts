@@ -11,9 +11,8 @@
  *   fibers des requêtes dans un Scope        `inFlight` : simple Set des fibers en vol
  *   enfant du scope de `serve`               (moins coûteux qu'un finalizer par requête)
  *   handler 503 + retry-after à l'arrêt      idem (`isShuttingDown`)
- *   gracefulShutdownTimeout, puis            idem, mais les fibers restantes sont
- *   server.stop(true)                        interrompues *avant* la fermeture forcée
- *                                            → 503 au lieu d'une connexion coupée
+ *   gracefulShutdownTimeout, puis            idem
+ *   server.stop(true) et interruption
  *
  * Elysia garde ce qui fait sa vitesse : `listen` (Bun.serve + routes compilées),
  * validation et sérialisation. Effect possède le cycle de vie.
@@ -63,11 +62,10 @@ export const make = (options: ServeOptions) =>
         Effect.timeoutOrElse({
           duration: grace,
           orElse: () =>
-            // Grâce écoulée : on interrompt les fibers restantes (elles répondent 503),
-            // on leur laisse le temps d'écrire, puis fermeture forcée.
-            Effect.suspend(() => Fiber.interruptAll([...inFlight])).pipe(
-              Effect.andThen(Effect.promise(() => graceful)),
-              Effect.timeoutOrElse({ duration: "1 second", orElse: () => Effect.promise(() => elysia.stop(true)) })
+            // Grâce écoulée : fermeture forcée, puis interruption des fibers
+            // restantes. Le client voit la même chose qu'avec Effect (connexion coupée).
+            Effect.promise(() => elysia.stop(true)).pipe(
+              Effect.andThen(Effect.suspend(() => Fiber.interruptAll([...inFlight])))
             )
         }),
         Effect.andThen(Effect.logInfo("HTTP server stopped"))

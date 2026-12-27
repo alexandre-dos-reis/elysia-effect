@@ -1,50 +1,11 @@
-import { afterAll, describe, expect, it } from "bun:test"
-import { SQL } from "bun"
-import { Cause, ConfigProvider, Effect, Layer, ManagedRuntime, Schema } from "effect"
+import { describe, expect, it } from "bun:test"
+import { Effect, Layer, ManagedRuntime, Schema } from "effect"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import * as ElysiaApiBuilder from "./http/ElysiaApiBuilder"
 import * as ElysiaServer from "./http/ElysiaServer"
-import { BunSql, BunSqlLive, cancellable, toRepoError } from "./repo/bunsql"
-
-const runtime = ManagedRuntime.make(BunSqlLive)
-afterAll(() => runtime.dispose())
-
-// ---------- Sémantique des fibers ----------
-const sleepingQueries = (probe: SQL) =>
-  probe`SELECT count(*)::int AS n FROM pg_stat_activity
-        WHERE query LIKE '%pg_sleep(3)%' AND state = 'active' AND pid <> pg_backend_pid()`.then((r) => r[0].n as number)
 
 describe("fibers", () => {
-  it("fiber interrompue -> requête SQL annulée dans Postgres", async () => {
-    const probe = new SQL({ url: process.env.DATABASE_URL!, max: 1 })
-    const exit = await runtime.runPromiseExit(
-      Effect.gen(function* () {
-        const sql = yield* BunSql
-        return yield* cancellable(() => sql`SELECT pg_sleep(3)`, (e) => e)
-      }).pipe(Effect.timeout("200 millis"))
-    )
-    expect(exit._tag).toBe("Failure") // TimeoutError
-    await Bun.sleep(150)
-    expect(await sleepingQueries(probe)).toBe(0)
-    await probe.close()
-  })
-
-  it("statement_timeout de Postgres -> erreur Timeout (504), sans minuteur côté serveur", async () => {
-    const config = ConfigProvider.layer(
-      ConfigProvider.fromUnknown({ DATABASE_URL: process.env.DATABASE_URL, DB_STATEMENT_TIMEOUT: "100 millis" })
-    )
-    const exit = await Effect.runPromiseExit(
-      Effect.gen(function* () {
-        const sql = yield* BunSql
-        return yield* cancellable(() => sql`SELECT pg_sleep(1)`, toRepoError)
-      }).pipe(Effect.provide(BunSqlLive.pipe(Layer.provide(config))))
-    )
-    expect(exit._tag).toBe("Failure")
-    const error = exit._tag === "Failure" ? Cause.findErrorOption(exit.cause) : undefined
-    expect(error?._tag === "Some" && (error.value as { _tag: string })._tag).toBe("Timeout")
-  })
-
   // Une petite API de test, déclarée et implémentée comme l'app.
   let interrupted = 0
   const log: Array<string> = []
@@ -81,8 +42,8 @@ describe("fibers", () => {
     return { rt, url: server.url()!.href }
   }
 
-  it("client déconnecté -> fiber interrompue (ClientAbort), avec interruptOnAbort", async () => {
-    const { rt, url } = await launch({ interruptOnAbort: true })
+  it("client déconnecté -> fiber interrompue (ClientAbort)", async () => {
+    const { rt, url } = await launch()
     const ac = new AbortController()
     const pending = fetch(`${url}slow`, { signal: ac.signal }).catch(() => "aborted")
     await Bun.sleep(100)
@@ -93,18 +54,18 @@ describe("fibers", () => {
     await rt.dispose()
   })
 
-  it("arrêt du serveur -> grâce écoulée, fiber interrompue, réponse 503 (pas de connexion coupée)", async () => {
+  it("arrêt du serveur -> grâce écoulée, connexion coupée comme avec Effect, fiber interrompue", async () => {
     const { rt, url } = await launch()
-    const pending = fetch(`${url}slow`)
+    const pending = fetch(`${url}slow`).catch(() => "coupée")
     await Bun.sleep(100)
-    await rt.dispose() // stop (grâce 100 ms) -> interruption -> 503 -> fermeture
+    await rt.dispose() // stop (grâce 100 ms) -> fermeture forcée -> interruption
     expect(interrupted).toBe(1)
-    expect((await pending).status).toBe(503)
+    expect(await pending).toBe("coupée")
   })
 
   it("Scope par requête : ressource libérée avant la réponse", async () => {
     const { rt, url } = await launch()
-    expect(await (await fetch(`${url}resource`)).text()).toBe("ok")
+    expect(await (await fetch(`${url}resource`)).json()).toBe("ok")
     expect(log).toEqual(["acquire", "handler", "release"])
     await rt.dispose()
   })

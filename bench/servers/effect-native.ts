@@ -1,18 +1,14 @@
-/**
- * Même déclaration (Api) et même implémentation (UsersGroupLive), servies par
- * le serveur HTTP d'Effect (HttpApiBuilder + HttpRouter + BunHttpServer), pour
- * comparer avec ElysiaApiBuilder. Logger désactivé, comme les autres serveurs.
- */
+/** La même HttpApi, servie par Effect (HttpApiBuilder + HttpRouter + BunHttpServer), sans journal des requêtes. */
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun"
 import { Layer } from "effect"
 import { HttpRouter } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api } from "../../src/api.ts"
 import { UsersGroupLive } from "../../src/api.live.ts"
-import { UserRepoBunSql } from "../../src/repo/bunsql.ts"
+import { UserRepoMemory } from "../../src/repo/memory.ts"
 
-const ApiLive = HttpApiBuilder.layer(Api).pipe(Layer.provide(UsersGroupLive))
-const Main = HttpRouter.serve(ApiLive, { disableLogger: true }).pipe(
-  Layer.provide([UserRepoBunSql, BunHttpServer.layer({ port: Number(process.env.PORT ?? 3000), hostname: "0.0.0.0" })])
+HttpRouter.serve(HttpApiBuilder.layer(Api).pipe(Layer.provide(UsersGroupLive)), { disableLogger: true }).pipe(
+  Layer.provide([UserRepoMemory, BunHttpServer.layer({ port: Number(process.env.PORT), hostname: "0.0.0.0" })]),
+  Layer.launch,
+  BunRuntime.runMain
 )
-Layer.launch(Main).pipe(BunRuntime.runMain)

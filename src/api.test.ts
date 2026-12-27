@@ -12,7 +12,7 @@ import { Api } from "./api.ts"
 import { UsersGroupLive } from "./api.live.ts"
 import * as ElysiaApiBuilder from "./http/ElysiaApiBuilder.ts"
 import * as ElysiaServer from "./http/ElysiaServer.ts"
-import { UserRepoBunSql } from "./repo/bunsql.ts"
+import { UserRepoMemory } from "./repo/memory.ts"
 import { User, UserNotFound, UserRepo } from "./users.ts"
 
 type Handler = (request: Request) => Promise<Response>
@@ -20,10 +20,10 @@ const openapiPath = "/openapi.json"
 
 // ---------- Serveur Effect (HttpApiBuilder + HttpRouter) ----------
 const effect = HttpRouter.toWebHandler(
-  HttpApiBuilder.layer(Api, { openapiPath }).pipe(Layer.provide(UsersGroupLive), Layer.provide([UserRepoBunSql, BunHttpServer.layerHttpServices]))
+  HttpApiBuilder.layer(Api, { openapiPath }).pipe(Layer.provide(UsersGroupLive), Layer.provide([UserRepoMemory, BunHttpServer.layerHttpServices]))
 )
 // ---------- Serveur Elysia (ElysiaApiBuilder), sans ouvrir de port ----------
-const runtime = ManagedRuntime.make(Layer.mergeAll(ElysiaServer.layerTest, UsersGroupLive.pipe(Layer.provide(UserRepoBunSql))))
+const runtime = ManagedRuntime.make(Layer.mergeAll(ElysiaServer.layerTest, UsersGroupLive.pipe(Layer.provide(UserRepoMemory))))
 const elysia = await runtime.runPromise(ElysiaApiBuilder.toElysia(Api, { openapiPath }))
 afterAll(async () => {
   await effect.dispose()
@@ -81,7 +81,7 @@ describe.each(backends)("routes — serveur %s", (_, handle) => {
   it("OpenAPI généré par Effect depuis la déclaration", async () => {
     const spec = await (await req(openapiPath)).json()
     expect(Object.keys(spec.paths).sort()).toEqual(["/users", "/users/{id}"])
-    expect(Object.keys(spec.paths["/users"].post.responses)).toEqual(expect.arrayContaining(["201", "409", "503", "504"]))
+    expect(Object.keys(spec.paths["/users"].post.responses)).toEqual(expect.arrayContaining(["201", "409"]))
   })
 })
 
@@ -114,8 +114,8 @@ describe("conformité", () => {
   })
 })
 
-describe("tests sans base : la Layer du port est remplacée", () => {
-  it("UsersGroupLive + un UserRepo en mémoire", async () => {
+describe("la Layer du port se remplace", () => {
+  it("UsersGroupLive + un UserRepo écrit pour le test", async () => {
     const InMemory = Layer.succeed(UserRepo, UserRepo.of({
       findById: (id) =>
         id === 7

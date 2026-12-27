@@ -6,24 +6,24 @@
   },
   "dependencies": {
     "@effect/platform-bun": "4.2.1",
-    "@effect/sql-pg": "4.2.1",
     "@elysiajs/cors": "^1.4.3",
-    "@elysiajs/openapi": "^1.4.17",
     "effect": "^4.2.1",
     "elysia": "^1.4.34"
   },
   "devDependencies": {
+    "@effect/platform-node": "4.2.1",
     "@types/bun": "^1.5.0",
-    "autocannon": "^9.0.0",
+    "@types/chai": "^5.2.3",
+    "chai": "^6.3.0",
     "typescript": "^7.1.2"
   },
   "scripts": {
     "dev": "bun --watch src/main.ts",
     "start": "bun src/main.ts",
     "test": "bun test",
+    "test:import": "bun test/effect/import.ts",
     "typecheck": "tsc",
-    "db:seed": "psql \"$DATABASE_URL\" -f bench/seed.sql",
-    "bench": "node --env-file=.env bench/run.mjs 15 100 2",
+    "bench": "node bench/run.mjs",
     "example": "bun examples/hello.ts",
     "build": "bun build --compile --minify --sourcemap src/main.ts --outfile dist/server",
     "start:prod": "./dist/server"

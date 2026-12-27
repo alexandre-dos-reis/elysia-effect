@@ -29,24 +29,9 @@ export class UserNotFound extends Schema.TaggedError<UserNotFound>()("UserNotFou
 
 export class EmailTaken extends Schema.TaggedError<EmailTaken>()("EmailTaken", { email: Schema.String }, { httpApiStatus: 409 }) {}
 
-/**
- * Panne d'infra (connexion, pool...) : 503. Le corps de la réponse ne contient
- * que `_tag` ; la cause d'origine est gardée côté serveur (logs).
- */
-export class DatabaseError extends Schema.TaggedError<DatabaseError>()("DatabaseError", {}, { httpApiStatus: 503 }) {
-  static fromCause(cause: unknown): DatabaseError {
-    const error = new DatabaseError({})
-    Object.defineProperty(error, "cause", { value: cause, enumerable: false })
-    return error
-  }
-}
-
-/** Requête trop longue (statement_timeout de Postgres) : 504. */
-export class Timeout extends Schema.TaggedError<Timeout>()("Timeout", {}, { httpApiStatus: 504 }) {}
-
 // ---------- Service (le "port") ----------
 export class UserRepo extends Context.Service<UserRepo, {
-  readonly findById: (id: number) => Effect.Effect<User, UserNotFound | DatabaseError | Timeout>
-  readonly list: (page: Pagination) => Effect.Effect<ReadonlyArray<User>, DatabaseError | Timeout>
-  readonly create: (input: CreateUser) => Effect.Effect<User, EmailTaken | DatabaseError | Timeout>
+  readonly findById: (id: number) => Effect.Effect<User, UserNotFound>
+  readonly list: (page: Pagination) => Effect.Effect<ReadonlyArray<User>>
+  readonly create: (input: CreateUser) => Effect.Effect<User, EmailTaken>
 }>()("UserRepo") {}
